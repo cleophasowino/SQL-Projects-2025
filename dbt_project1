@@ -1,0 +1,96 @@
+with
+delivery_notes_with_index as (
+                              select *,
+                              row_number()over(partition by id order by updated_at desc ) as index
+                              from `cleophas-474408.Project_1.delivery_notes` 
+                              where territory_id not in ('Test NG Territory', 'Kyosk TZ HQ', 'Test TZ Territory', 'Kyosk HQ','DKasarani', 'Test KE Territory', 'Test UG Territory','Test Fresh TZ Territory')
+                              and date(created_at) >= date_sub(date_trunc(current_date(), month), interval 4 month)
+                            ),
+delivery_notes_items_gmv as (
+                            select distinct 
+                            coalesce(date(delivery_date), date(updated_at)) as delivery_date,
+  							            --coalesce(dn.delivery_window.delivery_date, dn.scheduled_delivery_date) as scheduled_delivery_date,
+
+                            dn.country_code,
+                            dn.territory_id,
+                            dn.route_id,
+                            dn.route_name,
+                            dn.fullfilment_center_id,
+                            
+                            dn.code,
+                            dn.id,
+                            dn.status,
+                            dn.sale_order_id,
+                            dn.sale_order_code,
+                            
+                            dn.agent_name,
+
+                            dn.delivery_trip_id,
+                            
+                            dn.driver.name as driver_name,
+                            dn.outlet_id,
+                            cast(dn.outlet.latitude as float64) as outlet_latitude,
+                            cast(dn.outlet.longitude as float64) as outlet_longitude, 
+                            dn.outlet.name as outlet_name,
+                            dn.outlet.outlet_code,
+                            
+                            oi.item_group_id,
+                            oi.product_bundle_id,
+                            ---(oi.uom) as uom,
+                            oi.qty_delivered,
+                            oi.discount_amount * qty_delivered as discount_amount,
+                            oi.total_delivered - (oi.discount_amount * qty_delivered) as total_delivered,
+                            dn.delivery_fee_amount,
+
+                            dn.so_created_on_app as created_on_app,
+                            dn.so_created_by,
+                            oi.inventory_items
+                            from delivery_notes_with_index dn,unnest(order_items) oi
+                            where index = 1
+                            and dn.status in ('PAID','DELIVERED','CASH_COLLECTED')
+                            and oi.status = 'ITEM_FULFILLED'
+                            ),
+delivery_notes_items_and_inventory_items as (
+                                              select distinct dni.delivery_date,
+                                              format_time("%R",time(dni.delivery_date)) as delivery_time,
+                                              --dni.scheduled_delivery_date,
+
+                                              dni.country_code,
+                                              dni.territory_id,
+                                              dni.route_id,
+                                              dni.route_name,
+                                              dni.fullfilment_center_id,
+                                              
+                                              dni.code,
+                                              dni.id,
+                                              dni.status,
+                                              dni.sale_order_id,
+                                              dni.sale_order_code,
+                                              
+                                              dni.agent_name,
+
+                                              dni.delivery_trip_id,
+                                              
+                                              dni.driver_name,
+                                              dni.outlet_id,
+                                              dni.outlet_latitude,
+                                              dni.outlet_longitude, 
+                                              dni.outlet_name,
+                                              dni.outlet_code,
+                                              
+                                              --coalesce(dni.item_group_id,id.item_group_id) as item_group_id,
+                                              dni.product_bundle_id,
+                                              ii.stock_item_id,
+                                              row_number()over(partition by dni.id,dni.product_bundle_id) as stock_item_for_bundle_index,
+
+                                              --dni.uom,
+                                              dni.qty_delivered,
+                                              dni.discount_amount,
+                                              dni.total_delivered,
+                                              dni.delivery_fee_amount,
+
+                                              dni.created_on_app,
+                                              dni.so_created_by,
+                                              from delivery_notes_items_gmv dni,unnest(inventory_items) ii
+                                              )
+select * from delivery_notes_items_and_inventory_items
